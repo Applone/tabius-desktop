@@ -213,6 +213,8 @@ fn start_session(
     std::thread::spawn(move || {
         let session_files = scratch;
         let _host_keys = broker;
+        let mut retries = 0;
+        let mut started = std::time::Instant::now();
         loop {
             let mut buffer = [0; 16384];
             loop {
@@ -236,7 +238,7 @@ fn start_session(
             }
             let status = child.wait().ok();
             let code = status.as_ref().map_or(-1, |s| s.exit_code() as i32);
-            let reconnect = code == 255
+            let reconnect = retry_ssh(code, &mut retries, started.elapsed())
                 && load_workspace(app.clone())
                     .is_ok_and(|w| w["settings"]["autoReconnect"] == true);
             if !reconnect || cancelled.load(Ordering::Acquire) {
@@ -294,6 +296,7 @@ fn start_session(
             match attempt {
                 Ok((process, next_reader)) => {
                     pid = process.child.id();
+                    started = std::time::Instant::now();
                     child = process.child;
                     reader = next_reader;
                     session.pid = pid;
@@ -317,6 +320,18 @@ fn start_session(
     });
     Ok(id)
 }
+fn retry_ssh(code: i32, retries: &mut u8, elapsed: std::time::Duration) -> bool {
+    // OpenSSH also returns 255 for persistent authentication and configuration errors.
+    if elapsed.as_secs() >= 60 {
+        *retries = 0;
+    }
+    if code != 255 || *retries >= 3 {
+        return false;
+    }
+    *retries += 1;
+    true
+}
+
 fn wait_for_retry(cancelled: &AtomicBool, delay: std::time::Duration) -> bool {
     let deadline = std::time::Instant::now() + delay;
     loop {
@@ -371,25 +386,6 @@ fn remove_item(
         delete_key(app, workspace::text(&item["id"]).into())?;
     }
     Ok(next)
-}
-#[tauri::command]
-fn run_snippet(
-    app: tauri::AppHandle,
-    sessions: State<'_, Sessions>,
-    id: String,
-    snippet_id: String,
-) -> Result<()> {
-    let workspace = load_workspace(app)?;
-    let snippets = workspace::list(&workspace["snippets"]);
-    let snippet = snippets
-        .iter()
-        .find(|s| s["id"] == snippet_id)
-        .ok_or("Snippet no longer exists.")?;
-    write_session(
-        sessions,
-        id,
-        format!("{}\r", workspace::text(&snippet["command"])),
-    )
 }
 #[tauri::command]
 fn resize_session(sessions: State<'_, Sessions>, id: String, rows: u16, cols: u16) -> Result<()> {
@@ -956,7 +952,6 @@ pub fn run() {
             start_session,
             answer_host_key,
             write_session,
-            run_snippet,
             resize_session,
             close_session,
             generate_key,
@@ -991,6 +986,20 @@ mod tests {
             serde_json::to_value(Output::TrustChanged).unwrap(),
             serde_json::json!({"type": "trustchanged"})
         );
+    }
+
+    #[test]
+    fn ssh_retries_are_bounded_until_a_stable_session() {
+        use std::time::Duration;
+        let mut retries = 0;
+        for code in [0, 1, -1] {
+            assert!(!retry_ssh(code, &mut retries, Duration::ZERO));
+        }
+        for _ in 0..3 {
+            assert!(retry_ssh(255, &mut retries, Duration::ZERO));
+        }
+        assert!(!retry_ssh(255, &mut retries, Duration::from_secs(59)));
+        assert!(retry_ssh(255, &mut retries, Duration::from_secs(60)));
     }
 
     #[test]

@@ -15,7 +15,7 @@ pub fn list(value: &Value) -> Vec<Value> {
     value.as_array().cloned().unwrap_or_default()
 }
 pub fn settings() -> Value {
-    json!({"autoReconnect":false,"bell":false,"optionAsMeta":true,"emulator":"xterm-256color","font":"monospace","fontSize":14,"lineHeight":1.2,"theme":"Graphite","highlighting":true,"detectOS":true,"postQuantum":true,"shortcuts":{}})
+    json!({"autoReconnect":true,"bell":false,"optionAsMeta":true,"emulator":"xterm-256color","font":"monospace","fontSize":14,"lineHeight":1.2,"theme":"Graphite","highlighting":true,"detectOS":true,"postQuantum":true,"shortcuts":{}})
 }
 pub fn empty() -> Value {
     json!({"hosts":[],"groups":[],"keys":[],"snippets":[],"forwards":[],"settings":settings()})
@@ -315,6 +315,7 @@ mod regression_tests {
         let mut w = empty();
         w["settings"]["bell"] = json!(true);
         assert_eq!(empty()["settings"]["bell"], false);
+        assert_eq!(empty()["settings"]["autoReconnect"], true);
         assert_eq!(w["hosts"], json!([]));
         for (id, name) in [("a", "First"), ("b", "Second"), ("a", "Updated")] {
             w = edit_workspace(

@@ -368,10 +368,56 @@ describe.each(["Linux x86_64", "MacIntel", "Win32"])(
       expect(invoke).toHaveBeenCalledWith("known_hosts");
       await click(".sidebar nav button:nth-child(4)");
       expect(container.querySelector("h1")?.textContent).toBe("Snippets");
+      expect(
+        container.querySelector(".snippet-card")?.textContent,
+      ).not.toContain("Run in session");
+      expect(container.querySelector(".snippet-card select")).toBeNull();
       expect(counts()).toEqual(["2", "1", "1"]);
       trustedHosts = [];
       await click(".sidebar nav button:nth-child(5)");
       expect(counts()).toEqual(["2", "1"]);
+    });
+
+    test("opening a host promotes it in the library and picker without changing its group", async () => {
+      workspace.hosts.push(host("Gamma", "production"));
+      await mount();
+      await openHost(1);
+      expect(workspace.hosts.map((item) => item.id)).toEqual([
+        "Beta",
+        "Alpha",
+        "Gamma",
+      ]);
+      await click('[role="tab"]', "Library");
+      const names = () =>
+        [...container.querySelectorAll(".host-name")].map(
+          (node) => node.textContent,
+        );
+      expect(names()).toEqual(["Beta", "Alpha", "Gamma"]);
+      await click('[aria-label="Open session with Gamma"]');
+      expect(workspace.hosts[0]?.groupId).toBe("production");
+      await click('[role="tab"]', "Library");
+      expect(names()).toEqual(["Gamma", "Alpha", "Beta"]);
+      await openHost();
+      expect(selectedTab()).toBe("Gamma");
+      expect(save).toHaveBeenCalledTimes(2);
+    });
+
+    test("the session picker shows system logos and keeps host creation in the library", async () => {
+      workspace.hosts = [{ ...host("Alpha"), system: "macOS" }, host("Beta")];
+      await mount();
+      await click('button[aria-label="New tab"]');
+      const dialog = container.querySelector("dialog[open]");
+      expect(dialog?.textContent).not.toContain("New host");
+      expect(
+        dialog?.querySelector('.host-picker-list [aria-label="macOS"] img'),
+      ).toBeTruthy();
+      expect(
+        dialog?.querySelector('.host-picker-list [aria-label="Server"] svg'),
+      ).toBeTruthy();
+      await input("dialog input", "Beta.example.com");
+      expect(
+        dialog?.querySelector(".host-picker-list")?.textContent?.trim(),
+      ).toBe("Beta");
     });
 
     test("new tab shortcut searches by group and opens a session with Enter", async () => {
@@ -482,19 +528,34 @@ describe.each(["Linux x86_64", "MacIntel", "Win32"])(
       expect(unmounts).toEqual(["session-1", "session-2", "session-3"]);
     });
 
+    const tunnel = {
+      id: "tunnel",
+      name: "Local tunnel",
+      hostId: "Alpha",
+      kind: "local" as const,
+      bindAddress: "127.0.0.1",
+      bindPort: 8080,
+      destination: "127.0.0.1",
+      destinationPort: 80,
+    };
+    test("forwarding diagrams show the connection path for each mode", async () => {
+      workspace.forwards = [tunnel];
+      await mount();
+      await click(".sidebar nav button span", "Port forwarding");
+      await click('[aria-label="Edit forwarding"]');
+      const path = () =>
+        [...container.querySelectorAll(".forward-diagram span")].map((node) =>
+          node.textContent?.trim(),
+        );
+      expect(path()).toEqual(["Local port", "SSH host", "Destination"]);
+      await click("dialog .segmented button", "Remote");
+      expect(path()).toEqual(["Remote port", "This computer", "Destination"]);
+      await click("dialog .segmented button", "Dynamic");
+      expect(path()).toEqual(["Local SOCKS5", "SSH host", "Destinations"]);
+    });
+
     test("only interactive terminal tabs show the Session tools toggle", async () => {
-      workspace.forwards = [
-        {
-          id: "tunnel",
-          name: "Local tunnel",
-          hostId: "Alpha",
-          kind: "local",
-          bindAddress: "127.0.0.1",
-          bindPort: 8080,
-          destination: "127.0.0.1",
-          destinationPort: 80,
-        },
-      ];
+      workspace.forwards = [tunnel];
       const toggle = 'button[aria-label="Toggle session tools"]';
       await mount();
       expect(container.querySelector(toggle)).toBeNull();
@@ -543,6 +604,9 @@ describe.each(["Linux x86_64", "MacIntel", "Win32"])(
       await click(".session-tools button", "Themes");
       await click(".session-tools button", "Paper");
       expect(workspace.settings.theme).toBe("Paper");
+      expect(
+        container.querySelector(".app-shell")?.getAttribute("data-theme"),
+      ).toBe("Paper");
       await click('[role="tab"]', "SFTP");
       expect(
         container.querySelector('[aria-label="Local files"]')?.textContent,

@@ -132,6 +132,18 @@
         host,
         forward: forward ?? null,
       });
+      if (!forward) {
+        const current = workspace.hosts.find((item) => item.id === host.id);
+        if (current && current !== workspace.hosts[0]) {
+          update({
+            ...workspace,
+            hosts: [
+              current,
+              ...workspace.hosts.filter((item) => item.id !== host.id),
+            ],
+          });
+        }
+      }
       sessions = [...sessions, session];
       active = session.id;
       ++focusRequest;
@@ -266,6 +278,7 @@
 </script>
 
 <div
+  data-theme={workspace.settings.theme}
   class={`app-shell ${active === "library" ? "library-open" : "workspace-open"}`}
 >
   {#if loaded}
@@ -576,7 +589,7 @@
                     <article class="snippet-card">
                       <div class="section-row">
                         <h3>
-                          <Code size={18} aria-hidden="true" />{snippet.name}
+                          <Code size={16} aria-hidden="true" />{snippet.name}
                         </h3>
                         <button
                           type="button"
@@ -599,7 +612,7 @@
                               .catch((err) => (notice = String(err)));
                           }}
                         >
-                          <Copy size={15} aria-hidden="true" />Copy
+                          <Copy size={16} aria-hidden="true" />Copy
                         </button>
                         <button
                           type="button"
@@ -610,31 +623,6 @@
                           <Trash size={16} aria-hidden="true" />
                         </button>
                       </div>
-                      <label class="run-snippet"
-                        >Run in session<select
-                          value=""
-                          onchange={(e) => {
-                            const id = e.currentTarget.value;
-                            if (id)
-                              void native("run_snippet", {
-                                id,
-                                snippetId: snippet.id,
-                              })
-                                .then(() => {
-                                  selectTab(id, false);
-                                  notice =
-                                    "Snippet sent to the terminal for execution.";
-                                })
-                                .catch((err) => (notice = String(err)));
-                            e.currentTarget.value = "";
-                          }}
-                        >
-                          <option value="">Choose an open session</option>
-                          {#each sessions.filter((s) => !s.forward) as s (s.id)}
-                            <option value={s.id}>{s.host.name}</option>
-                          {/each}
-                        </select></label
-                      >
                     </article>
                   {/each}
                 </div>
@@ -814,10 +802,6 @@
       onChoose={(host) => {
         choosingHost = false;
         void connect(host);
-      }}
-      onNewHost={() => {
-        choosingHost = false;
-        void createEditor("host");
       }}
     />
   {/if}

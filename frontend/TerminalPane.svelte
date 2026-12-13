@@ -32,28 +32,38 @@
       },
       Paper: { foreground: "#313b36", cursor: "#2d735b" },
     };
+    const palette = themes[settings.theme] ?? themes.Graphite;
     const background = getComputedStyle(surface).backgroundColor;
     return {
-      ...themes[settings.theme],
+      ...palette,
       background,
       // Powerline prompts use ANSI black as the background of dark segments.
       ...(settings.theme !== "Paper" && { black: background }),
       ...(settings.highlighting
-        ? {
-            red: "#e68a89",
-            green: "#8ac5a1",
-            yellow: "#d6be89",
-            blue: "#8cafe0",
-            magenta: "#b9a2cf",
-            cyan: "#86c7c4",
-          }
+        ? settings.theme === "Paper"
+          ? {
+              red: "#aa333c",
+              green: "#216640",
+              yellow: "#875810",
+              blue: "#275798",
+              magenta: "#81488d",
+              cyan: "#15686c",
+            }
+          : {
+              red: "#e68a89",
+              green: "#8ac5a1",
+              yellow: "#d6be89",
+              blue: "#8cafe0",
+              magenta: "#b9a2cf",
+              cyan: "#86c7c4",
+            }
         : {
-            red: "#c9cecb",
-            green: "#c9cecb",
-            yellow: "#c9cecb",
-            blue: "#c9cecb",
-            magenta: "#c9cecb",
-            cyan: "#c9cecb",
+            red: palette?.foreground,
+            green: palette?.foreground,
+            yellow: palette?.foreground,
+            blue: palette?.foreground,
+            magenta: palette?.foreground,
+            cyan: palette?.foreground,
           }),
     };
   }
@@ -80,7 +90,7 @@
   let attempt = $state(0);
   let status = $state("Connecting");
   let error = $state("");
-  let failed = $state(false);
+  let canReconnect = $state(false);
   let hostKey = $state.raw<HostKeyRequest | null>(null);
   let terminalRef: XTerm | null = null;
   let fitRef: FitAddon | null = null;
@@ -88,7 +98,7 @@
     const surface = container;
     if (!surface) return;
     status = attempt ? "Reconnecting" : "Connecting";
-    failed = false;
+    canReconnect = false;
     error = "";
     hostKey = null;
     let disposed = false;
@@ -99,6 +109,8 @@
     const bannerDecoder = new TextDecoder();
     const term = new XTerm({
       cursorBlink: true,
+      // Preserve antialiased glyph edges in the WebGL atlas. The theme stays opaque.
+      allowTransparency: true,
       macOptionIsMeta: settings.optionAsMeta,
       fontFamily: terminalFontFamily(settings.font),
       fontSize: (settings.fontSize * 96) / 72,
@@ -134,10 +146,11 @@
           !event.metaKey
         ) {
           event.preventDefault();
-          if (!event.repeat && !hostKey)
+          if (!event.repeat && !term.options.disableStdin)
             void readText()
               .then((text) => {
-                if (text && !disposed && !ended && !hostKey) term.paste(text);
+                if (text && !disposed && !ended && !term.options.disableStdin)
+                  term.paste(text);
               })
               .catch((err) => {
                 if (!disposed) error = `Could not paste: ${String(err)}`;
@@ -152,7 +165,7 @@
             !/Mac/.test(navigator.platform))
         ) {
           event.preventDefault();
-          if (sessionId && !hostKey)
+          if (sessionId && !term.options.disableStdin)
             void native("write_session", {
               id: sessionId,
               data: control,
@@ -186,15 +199,9 @@
       return false;
     });
     fit.fit();
-    for (const fingerprint of session.fingerprints ?? [])
-      term.writeln(`Synced fingerprint reference: ${fingerprint}`);
-    if (session.fingerprints?.length)
-      term.writeln(
-        "Compare this reference with SSH’s fingerprint before accepting a new host key.\r\n",
-      );
     const input = term.onData((data) => {
       bannerDone = true;
-      if (sessionId && !hostKey)
+      if (sessionId && !term.options.disableStdin)
         void native("write_session", { id: sessionId, data }).catch((err) => {
           error = String(err);
         });
@@ -224,7 +231,7 @@
     });
     const channel = new Channel<Output>();
     channel.onmessage = (message) => {
-      if (disposed) return;
+      if (disposed || ended) return;
       if (message.type === "data") {
         const bytes = new Uint8Array(message.data);
         if (!bannerDone && settings.detectOS) {
@@ -245,9 +252,18 @@
         status = "Awaiting host verification";
         term.options.disableStdin = true;
       } else if (message.type === "status") {
-        status = message.status;
-        if (message.status === "Reconnecting" || message.status === "Running")
-          failed = false;
+        if (message.status === "Reconnecting" || message.status === "Running") {
+          if (message.status === "Running" && hostKey) return;
+          status = message.status;
+          hostKey = null;
+          term.options.disableStdin = status === "Reconnecting";
+          error = "";
+          if (status === "Running") {
+            banner = "";
+            bannerDone = false;
+            if (active) term.focus();
+          }
+        } else error = message.status;
       } else {
         ended = true;
         if (message.manual) {
@@ -255,11 +271,9 @@
           return;
         }
         hostKey = null;
-        failed = message.code !== 0;
+        term.options.disableStdin = true;
+        canReconnect = true;
         status = "Disconnected";
-        term.writeln(
-          `\r\n\x1b[90mSession ended (exit ${message.code}).\x1b[0m`,
-        );
       }
     };
     void native<string>("start_session", {
@@ -277,15 +291,16 @@
           return;
         }
         sessionId = id;
-        if (!ended && !hostKey) {
+        if (!ended && !term.options.disableStdin) {
           status = "Running";
           if (active) term.focus();
         }
       })
       .catch((err) => {
         if (!disposed) {
-          status = "Failed";
-          failed = true;
+          term.options.disableStdin = true;
+          status = "Couldn’t connect";
+          canReconnect = true;
           error = String(err);
         }
       });
@@ -306,7 +321,7 @@
       term.dispose();
       terminalRef = null;
       fitRef = null;
-      if (sessionId)
+      if (sessionId && !ended)
         void native("close_session", { id: sessionId }).catch(() => {});
     };
   }
@@ -343,16 +358,18 @@
     ><strong
       >{session.host.username ? `${session.host.username}@` : ""}{session.host
         .address}</strong
-    ><span
-      >{session.forward ? `${session.forward.kind} forwarding` : status}</span
+    ><span role="status"
+      >{session.forward && status === "Running"
+        ? `${session.forward.kind} forwarding`
+        : status}</span
     >
     <div class="spacer"></div>
-    {#if failed}
+    {#if canReconnect}
       <button
         type="button"
         onclick={() => {
           error = "";
-          failed = false;
+          canReconnect = false;
           ++attempt;
         }}
       >
@@ -370,7 +387,7 @@
     </button>
   </div>
   {#if error}
-    <div class="inline-error">{error}</div>
+    <div class="inline-error" role="alert">{error}</div>
   {/if}
   {#if hostKey && active}
     {@const request = hostKey}

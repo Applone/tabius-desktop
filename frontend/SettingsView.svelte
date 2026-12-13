@@ -63,7 +63,8 @@
               onchange={(e) => set("fontSize", Number(e.currentTarget.value))}
             >
               {#each [
-                10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32,
+                10, 10.5, 11, 11.5, 12, 12.5, 13, 13.5, 14, 15, 16, 18, 20, 22,
+                24, 28, 32,
               ] as v (v)}
                 <option value={v}>{v} pt</option>
               {/each}
@@ -85,7 +86,7 @@
           >
         {/snippet}
       </Field>
-      <Field label="Theme">
+      <Field label="App theme">
         <div class="theme-options">
           {#each ["Graphite", "Midnight", "Paper"] as theme (theme)}
             <button
@@ -130,7 +131,7 @@
       </div>
       <Toggle
         label="Auto reconnect"
-        description="Retry after an SSH transport error (exit 255), every 3 seconds."
+        description="Retry up to three times, three seconds apart, if SSH disconnects unexpectedly."
         value={s.autoReconnect}
         onChange={(v) => set("autoReconnect", v)}
       /><Toggle

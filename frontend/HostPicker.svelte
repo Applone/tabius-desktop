@@ -1,17 +1,16 @@
 <script lang="ts">
   import Field from "./Field.svelte";
+  import HostIcon from "./HostIcon.svelte";
   import Modal from "./Modal.svelte";
   import type { Host, Workspace } from "./model";
 
   let {
     workspace,
     onChoose,
-    onNewHost,
     onClose,
   }: {
     workspace: Workspace;
     onChoose: (host: Host) => void;
-    onNewHost: () => void;
     onClose: () => void;
   } = $props();
 
@@ -48,19 +47,22 @@
     <div class="host-picker-list">
       {#each matches as host (host.id)}
         <button type="button" onclick={() => onChoose(host)}>
-          <span class="picker-label"
-            >{host.name}<small>{groupName(host)}</small></span
-          ><span class="muted picker-label">{host.address}:{host.port}</span>
+          <HostIcon system={host.system} size={20} />
+          <span class="picker-label">
+            {host.name}
+            {#if groupName(host)}
+              <small>{groupName(host)}</small>
+            {/if}
+          </span>
         </button>
       {/each}
       {#if !matches.length}
         <p class="helper">
           {workspace.hosts.length
             ? "No hosts match your search."
-            : "Add a host to open your first session."}
+            : "Add a host in Library to open your first session."}
         </p>
       {/if}
     </div>
-    <button type="button" onclick={onNewHost}>New host</button>
   </form>
 </Modal>

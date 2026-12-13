@@ -92,7 +92,7 @@ class FakeTerminal {
     return { dispose() {} };
   }
   write() {}
-  writeln() {}
+  writeln = mock(() => {});
   focus() {}
   dispose() {}
 }
@@ -464,7 +464,8 @@ test("a clean exit without a logout request leaves the tab open", async () => {
   expect(reconnect()).toBeUndefined();
   await emit({ type: "exit", code: 0, manual: false });
   expect(container.textContent).toContain("Disconnected");
-  expect(reconnect()).toBeUndefined();
+  expect(reconnect()).toBeDefined();
+  expect(terminals[0]?.writeln).not.toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
 });
 test("Ctrl+D is sent to SSH and a confirmed manual exit closes the tab", async () => {
@@ -482,6 +483,26 @@ test("Ctrl+D is sent to SSH and a confirmed manual exit closes the tab", async (
   expect(close).not.toHaveBeenCalled();
   await emit({ type: "exit", code: 1, manual: true });
   expect(close).toHaveBeenCalledTimes(1);
+});
+test("automatic retries pause input until SSH restarts without writing status to the shell", async () => {
+  await mount(true, { ...settings, autoReconnect: true });
+  await emit({ type: "status", status: "Reconnecting" });
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "Reconnecting",
+  );
+  terminalInput?.("ignored");
+  expect(invoke.mock.calls.some(([name]) => name === "write_session")).toBe(
+    false,
+  );
+  await emit({ type: "status", status: "Running" });
+  terminalInput?.("pwd");
+  expect(invoke).toHaveBeenCalledWith("write_session", {
+    id: session.id,
+    data: "pwd",
+  });
+  await emit({ type: "exit", code: 255, manual: false });
+  expect(terminals[0]?.writeln).not.toHaveBeenCalled();
+  expect(terminals[0]?.options.disableStdin).toBe(true);
 });
 test("SSH errors offer reconnect and retry hides it until another failure", async () => {
   await mount();
@@ -673,6 +694,7 @@ test("clipboard text is discarded if host verification starts during the read", 
 });
 test("OS markers respect detection settings and font size uses points", async () => {
   await mount(true);
+  expect(terminals[0]?.options.allowTransparency).toBe(true);
   expect(terminals[0]?.options.fontSize).toBeCloseTo((14 * 96) / 72);
   terminals[0]?.osc?.("tabius-os=ubuntu");
   expect(osDetected).not.toHaveBeenCalled();

@@ -11,12 +11,15 @@
 
 <script lang="ts">
   import {
+    ArrowRight,
     Check,
     CircleNotch,
     Desktop,
+    Globe,
     LockKey,
+    PlugsConnected,
     HardDrives as Server,
-    ShieldCheck,
+    TreeStructure,
     UploadSimple,
     Warning,
   } from "phosphor-svelte";
@@ -48,6 +51,26 @@
   let rule = $state.raw(
     untrack(() => (editor.type === "forward" ? editor.value : ({} as Forward))),
   );
+  let route = $derived.by(() => {
+    const ssh = { icon: Server, label: "SSH host" };
+    const service = { icon: PlugsConnected, label: "Destination" };
+    switch (rule.kind) {
+      case "local":
+        return [{ icon: Desktop, label: "Local port" }, ssh, service];
+      case "remote":
+        return [
+          { icon: Server, label: "Remote port" },
+          { icon: Desktop, label: "This computer" },
+          service,
+        ];
+      case "dynamic":
+        return [
+          { icon: TreeStructure, label: "Local SOCKS5" },
+          ssh,
+          { icon: Globe, label: "Destinations" },
+        ];
+    }
+  });
   let snippet = $state.raw(
     untrack(() =>
       editor.type === "snippet"
@@ -356,6 +379,7 @@
           {#each ["local", "remote", "dynamic"] as const as value (value)}
             <button
               type="button"
+              aria-pressed={rule.kind === value}
               class={rule.kind === value ? "chosen" : ""}
               onclick={() => setF("kind", value)}
             >
@@ -364,16 +388,22 @@
           {/each}
         </div>
         <div class="forward-diagram">
-          <Desktop size={30} aria-hidden="true" /><span>········</span>
-          <ShieldCheck size={33} aria-hidden="true" /><span>········</span>
-          <Server size={30} aria-hidden="true" />
+          {#each route as { icon: Icon, label }, index (label)}
+            {#if index}
+              <ArrowRight size={22} aria-hidden="true" />
+            {/if}
+            <span>
+              <Icon size={28} aria-hidden="true" />
+              {label}
+            </span>
+          {/each}
         </div>
         <p class="helper">
           {rule.kind === "local"
-            ? "Access a remote service from a port on your computer."
+            ? "Your computer listens on the port. The SSH host connects to the destination."
             : rule.kind === "remote"
-              ? "Expose a local service through a listening port on your SSH server."
-              : "Create a local SOCKS5 proxy through an SSH host."}
+              ? "The SSH host listens on the port. Your computer connects to the destination."
+              : "Your app chooses a destination for each connection through the SOCKS5 proxy."}
         </p>
         <Field label="Rule name">
           {#snippet control(id, describedBy)}

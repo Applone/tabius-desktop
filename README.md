@@ -53,17 +53,21 @@ Tag pushes publish releases after checks pass. Tags must match the versions in
 
 ## Usage
 
-Double-click a host to connect, or focus it and press Enter/Space. Drag tabs to
-reorder sessions. The plus button opens a host picker searchable by name,
+Double-click a host to connect, or focus it and press Enter/Space. Opening a
+terminal moves that host to the top of the host picker and its group to the
+top of the library. Drag tabs to reorder sessions. The plus button opens a host picker searchable by name,
 address, or group. Deleting a group keeps its hosts in Ungrouped.
 Logging out with Ctrl+D, `exit`, or `logout` closes the terminal tab when the
-remote shell exits. Connection failures leave the tab open for inspection or
-reconnect.
+remote shell exits. New profiles retry SSH failures (exit 255) up to three
+times at three-second intervals. A minute of uptime resets the retry count.
+Existing profiles keep their **Auto reconnect** setting. Disconnected tabs
+stay open with a **Reconnect** button.
 
 The top bar provides **Library**, **SFTP**, and your terminal tabs. Library contains
 hosts, keychain, forwarding, snippets, known hosts, and settings; its navigation
 is hidden during terminal and SFTP work. In an interactive terminal tab, use
-the Session tools button at the top right to run snippets or change the theme.
+the Session tools button at the top right to run snippets or change the app theme.
+The theme applies to the library, dialogs, SFTP and all terminal tabs.
 
 Host logos update from recognizable login banners and an OS probe after login.
 Linux probes read `/etc/os-release`; other Unix systems use `uname`.
@@ -76,6 +80,7 @@ is marked **not installed**; the terminal and preview use system monospace until
 you choose another font. Existing **JetBrains Mono** selections also recognize
 **JetBrainsMono Nerd Font Mono** and **JetBrainsMono Nerd Font**. Font sizes are
 in points (converted to CSS pixels for xterm), matching Kitty’s size units.
+Half-point sizes are available between 10 and 14 pt.
 WebKit and Kitty use different rendering paths, so glyph rasterization may differ.
 
 Open **SFTP** to browse this computer on the left and choose a saved host on the

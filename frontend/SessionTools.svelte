@@ -62,7 +62,7 @@
   </nav>
   <div class="tools-content">
     {#if tab === "Themes"}
-      <p class="muted">Terminal appearance</p>
+      <p class="muted">App theme</p>
       <div class="theme-options">
         {#each ["Graphite", "Midnight", "Paper"] as theme (theme)}
           <button
