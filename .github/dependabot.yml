@@ -26,6 +26,10 @@ updates:
     groups:
       bun-dependencies:
         patterns: ["*"]
+    ignore:
+      - dependency-name: "typescript"
+        versions:
+          - "7.x"
   - package-ecosystem: github-actions
     directory: /
     schedule:

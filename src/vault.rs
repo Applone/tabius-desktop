@@ -1,5 +1,5 @@
 use crate::Result;
-use aes::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit, block_padding::Pkcs7};
+use aes::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{
     Engine,
@@ -186,7 +186,7 @@ fn decrypt_legacy(envelope: &Value, password: &str) -> Result<Value> {
     pbkdf2::pbkdf2_hmac::<Sha512>(password.as_bytes(), &salt, 100_000, key.as_mut());
     let plain = cbc::Decryptor::<aes::Aes256>::new_from_slices(key.as_ref(), &iv)
         .map_err(|e| e.to_string())?
-        .decrypt_padded_mut::<Pkcs7>(&mut bytes)
+        .decrypt_padded::<Pkcs7>(&mut bytes)
         .map_err(|_| "The Tabby vault password is incorrect or the vault is damaged.")?;
     parse_plaintext(plain)
 }
@@ -205,7 +205,7 @@ fn encrypt_legacy(vault: &Value, password: &str) -> Result<Value> {
     bytes.resize(length + 16, 0);
     let encrypted = cbc::Encryptor::<aes::Aes256>::new_from_slices(key.as_ref(), &iv)
         .map_err(|e| e.to_string())?
-        .encrypt_padded_mut::<Pkcs7>(&mut bytes, length)
+        .encrypt_padded::<Pkcs7>(&mut bytes, length)
         .map_err(|e| e.to_string())?;
     Ok(
         json!({"version":1,"keySalt":hex(&salt),"iv":hex(&iv),"contents":STANDARD.encode(encrypted)}),

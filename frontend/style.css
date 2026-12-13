@@ -133,10 +133,6 @@ button:hover {
   color: var(--text);
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
-button:active:not(:disabled) {
-  transform: translateY(1px);
-  background: var(--lowest);
-}
 button:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--accent);
@@ -155,10 +151,6 @@ button.primary {
 }
 button.danger {
   color: var(--danger);
-}
-button.primary:hover,
-button.danger:hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 .icon-button {
   min-width: 30px;
@@ -190,22 +182,6 @@ select {
     background-color 150ms ease,
     border-color 150ms ease;
 }
-input:hover,
-textarea:hover,
-select:hover {
-  border-color: var(--border-strong);
-}
-input:focus,
-textarea:focus,
-select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
-}
-input::placeholder,
-textarea::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
 textarea {
   resize: vertical;
   line-height: 1.6;
@@ -223,6 +199,22 @@ select {
   background-repeat: no-repeat;
   padding-right: 30px;
   cursor: pointer;
+}
+input:hover,
+textarea:hover,
+select:hover {
+  border-color: var(--border-strong);
+}
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 select option {
   background: var(--raised);
@@ -442,6 +434,10 @@ p {
   flex: 0 0 auto;
   width: 168px;
   min-width: 112px;
+  transition:
+    width 180ms var(--ease-out),
+    background-color 180ms ease,
+    color 180ms ease;
 }
 .session-tab.navigation-tab {
   width: 88px;
@@ -634,6 +630,13 @@ p {
   gap: 16px;
   align-items: start;
 }
+.host-card,
+.snippet-card,
+.list-item,
+.settings-section,
+.empty-state {
+  animation: surface-enter 320ms var(--ease-out) both;
+}
 .host-card {
   position: relative;
   border: 1px solid var(--border);
@@ -670,13 +673,13 @@ p {
   box-shadow: none;
   text-align: left;
 }
+.host-open:focus-visible {
+  outline-offset: -3px;
+}
 .host-open:hover,
 .host-open:active:not(:disabled) {
   background: transparent;
   transform: none;
-}
-.host-open:focus-visible {
-  outline-offset: -3px;
 }
 .host-icon {
   display: grid;
@@ -841,14 +844,6 @@ pre,
   min-height: 30px;
   background: transparent;
   color: var(--muted);
-}
-.segmented button:hover {
-  background: var(--panel);
-  color: var(--text);
-}
-.segmented button.chosen {
-  background: var(--raised);
-  color: var(--text);
 }
 .section-row {
   display: flex;
@@ -1070,6 +1065,14 @@ fieldset.field {
   gap: 4px;
   margin: 4px 0 8px;
 }
+.forward-diagram span {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: var(--secondary);
+  font-size: 12px;
+  text-align: center;
+}
 .theme-option span {
   width: 10px;
   height: 10px;
@@ -1107,14 +1110,6 @@ fieldset.field {
   --terminal-background: #f5f2eb;
   background: var(--terminal-background);
   color: #313b36;
-}
-button.graphite:hover,
-button.graphite:active,
-button.midnight:hover,
-button.midnight:active,
-button.paper:hover,
-button.paper:active {
-  background: var(--terminal-background);
 }
 .terminal-preview {
   padding: 16px 14px;
@@ -1362,14 +1357,6 @@ button.paper:active {
 .forward-diagram > svg {
   margin-top: 3px;
 }
-.forward-diagram span {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  color: var(--secondary);
-  font-size: 12px;
-  text-align: center;
-}
 .toast {
   display: flex;
   align-items: center;
@@ -1399,13 +1386,10 @@ button.paper:active {
   background: transparent;
   color: var(--muted);
 }
-.toast button:hover {
-  color: var(--text);
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-}
 .session-container {
   display: flex;
   flex: 1;
+  min-width: 0;
   min-height: 0;
 }
 .terminal-pane {
@@ -1492,6 +1476,35 @@ button.paper:active {
   z-index: 3;
   cursor: wait;
 }
+/* Keep button states after component defaults. */
+button:active:not(:disabled) {
+  transform: translateY(1px);
+  background: var(--lowest);
+}
+button.primary:hover,
+button.danger:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.segmented button:hover {
+  background: var(--panel);
+  color: var(--text);
+}
+.segmented button.chosen {
+  background: var(--raised);
+  color: var(--text);
+}
+button.graphite:hover,
+button.graphite:active,
+button.midnight:hover,
+button.midnight:active,
+button.paper:hover,
+button.paper:active {
+  background: var(--terminal-background);
+}
+.toast button:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
 .spin {
   animation: spin 1s linear infinite;
 }
@@ -1505,13 +1518,6 @@ button.paper:active {
 .library:not([hidden]),
 .session-container:not([hidden]) {
   animation: view-enter 260ms var(--ease-out) both;
-}
-.host-card,
-.snippet-card,
-.list-item,
-.settings-section,
-.empty-state {
-  animation: surface-enter 320ms var(--ease-out) both;
 }
 .host-card:nth-child(2),
 .snippet-card:nth-child(2),
@@ -1531,12 +1537,6 @@ button.paper:active {
 }
 .toast {
   animation: toast-enter 280ms var(--ease-out) both;
-}
-.session-tab {
-  transition:
-    width 180ms var(--ease-out),
-    background-color 180ms ease,
-    color 180ms ease;
 }
 @keyframes view-enter {
   from {
@@ -1669,9 +1669,6 @@ button.paper:active {
   flex: 1;
   min-width: 0;
   min-height: 0;
-}
-.session-container {
-  min-width: 0;
 }
 .session-tools {
   width: 292px;
