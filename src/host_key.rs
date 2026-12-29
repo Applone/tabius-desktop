@@ -238,13 +238,13 @@ pub fn lookup_file(file: &Path, host: &str) -> Result<String> {
         .collect::<Vec<_>>()
         .join("\n"))
 }
-pub fn config(directory: &Path, executable: &Path) -> Result<()> {
+pub fn config(directory: &Path, executable: &Path, jumps: &str) -> Result<()> {
     // OpenSSH splits this into argv directly; it does not invoke a shell.
     let executable = executable.to_string_lossy().replace('\\', "/");
     if executable.contains(['"', '\n', '\r']) {
         return Err("Unsupported executable path for host verification.".into());
     }
-    crate::local::atomic_write(&directory.join("ssh_config"), format!("Host *\n  UserKnownHostsFile none\n  GlobalKnownHostsFile none\n  StrictHostKeyChecking yes\n  CheckHostIP no\n  UpdateHostKeys no\n  KnownHostsCommand \"{executable}\" --host-key %I %H %t %K\n").as_bytes())
+    crate::local::atomic_write(&directory.join("ssh_config"), format!("{jumps}Host *\n  UserKnownHostsFile none\n  GlobalKnownHostsFile none\n  StrictHostKeyChecking yes\n  CheckHostIP no\n  UpdateHostKeys no\n  KnownHostsCommand \"{executable}\" --host-key %I %H %t %K\n").as_bytes())
 }
 /// Internal helper invoked by OpenSSH, before the desktop runtime starts.
 pub fn helper() -> Result<()> {
@@ -537,6 +537,7 @@ mod tests {
         config(
             directory.path(),
             Path::new("/application with spaces/tabius"),
+            "",
         )
         .unwrap();
         let output = Command::new(ssh::program("ssh").unwrap())

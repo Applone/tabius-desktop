@@ -248,8 +248,8 @@ impl Store {
         Ok(value)
     }
 
-    fn stage_session(&self, scratch: &Path, key_id: &str) -> Result<String> {
-        if !key_id.is_empty() {
+    fn stage_session(&self, scratch: &Path, keys: &[String]) -> Result<String> {
+        for key_id in keys.iter().filter(|id| !id.is_empty()) {
             crate::ssh::valid_id(key_id)?;
             let key = self.read(&self.directory.join("keys").join(key_id))?;
             atomic_write(&scratch.join("keys").join(key_id), &key)?;
@@ -390,14 +390,44 @@ pub fn write(app: &tauri::AppHandle, path: &Path, bytes: &[u8]) -> Result<()> {
         .ok_or("Local storage is locked.")?
         .write(path, bytes)
 }
-pub fn stage_session(app: &tauri::AppHandle, scratch: &Path, key_id: &str) -> Result<String> {
+pub fn prepare_session(
+    app: &tauri::AppHandle,
+    scratch: &Path,
+    host: &mut crate::ssh::Host,
+) -> Result<Vec<String>> {
+    let state = app.state::<LocalStorage>();
+    let guard = state.0.lock().map_err(|e| e.to_string())?;
+    let store = guard.as_ref().ok_or("Local storage is locked.")?;
+    let workspace = if host.jump.is_empty() {
+        Value::Null
+    } else {
+        store.read_workspace()?
+    };
+    let (config, mut keys) = crate::ssh::configure_jumps(
+        host,
+        workspace["hosts"].as_array().map_or(&[][..], Vec::as_slice),
+        scratch,
+    )?;
+    keys.push(host.key_id.clone());
+    keys.sort_unstable();
+    keys.dedup();
+    store.stage_session(scratch, &keys)?;
+    crate::host_key::config(
+        scratch,
+        &std::env::current_exe().map_err(|e| e.to_string())?,
+        &config,
+    )?;
+    Ok(keys)
+}
+
+pub fn stage_session(app: &tauri::AppHandle, scratch: &Path, keys: &[String]) -> Result<String> {
     app.state::<LocalStorage>()
         .0
         .lock()
         .map_err(|e| e.to_string())?
         .as_ref()
         .ok_or("Local storage is locked.")?
-        .stage_session(scratch, key_id)
+        .stage_session(scratch, keys)
 }
 
 #[tauri::command]
@@ -930,7 +960,9 @@ mod tests {
         store.write(&destination, &bytes).unwrap();
         let output_dir = self::scratch().unwrap();
         let output_key = output_dir.path().join("keys").join(&id);
-        store.stage_session(output_dir.path(), &id).unwrap();
+        store
+            .stage_session(output_dir.path(), std::slice::from_ref(&id))
+            .unwrap();
         let output = std::process::Command::new(crate::ssh::program("ssh-keygen").unwrap())
             .args(["-y", "-P", "", "-f"])
             .arg(&output_key)
@@ -966,15 +998,27 @@ mod tests {
         let id = uuid::Uuid::new_v4().to_string();
         let key_path = store.directory.join("keys").join(&id);
         store.write(&key_path, b"key").unwrap();
+        let destination = uuid::Uuid::new_v4().to_string();
+        store
+            .write(
+                &store.directory.join("keys").join(&destination),
+                b"destination",
+            )
+            .unwrap();
+        let keys = [destination, id.clone()];
         let known = store.directory.join("known_hosts");
         store.write(&known, b"initial trust").unwrap();
         assert_eq!(
-            store.stage_session(scratch.path(), &id).unwrap(),
+            store.stage_session(scratch.path(), &keys).unwrap(),
             "initial trust"
+        );
+        assert_eq!(
+            fs::read(scratch.path().join("keys").join(&id)).unwrap(),
+            b"key"
         );
         store.write(&known, b"updated trust").unwrap();
         assert_eq!(
-            store.stage_session(scratch.path(), &id).unwrap(),
+            store.stage_session(scratch.path(), &keys).unwrap(),
             "updated trust"
         );
         assert_eq!(
@@ -982,9 +1026,13 @@ mod tests {
             "updated trust"
         );
         fs::remove_file(key_path).unwrap();
-        assert!(store.stage_session(scratch.path(), &id).is_err());
-        assert!(store.stage_session(scratch.path(), "../escape").is_err());
-        assert!(store.stage_session(scratch.path(), "").is_ok());
+        assert!(store.stage_session(scratch.path(), &keys).is_err());
+        assert!(
+            store
+                .stage_session(scratch.path(), &["../escape".into()])
+                .is_err()
+        );
+        assert!(store.stage_session(scratch.path(), &[]).is_ok());
     }
 
     #[test]

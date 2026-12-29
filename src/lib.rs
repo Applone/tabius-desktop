@@ -113,7 +113,7 @@ fn start_session(
     app: tauri::AppHandle,
     sessions: State<'_, Sessions>,
     id: String,
-    host: ssh::Host,
+    mut host: ssh::Host,
     settings: ssh::Settings,
     forward: Option<ssh::Forward>,
     rows: u16,
@@ -123,11 +123,7 @@ fn start_session(
     ssh::valid_id(&id)?;
     let scratch = local::scratch()?;
     let session_directory = scratch.path();
-    local::stage_session(&app, session_directory, &host.key_id)?;
-    host_key::config(
-        session_directory,
-        &std::env::current_exe().map_err(|e| e.to_string())?,
-    )?;
+    let keys = local::prepare_session(&app, session_directory, &mut host)?;
     let cancelled = Arc::new(AtomicBool::new(false));
     let lookup_app = app.clone();
     let lookup_directory = session_directory.to_path_buf();
@@ -287,7 +283,7 @@ fn start_session(
             let (rows, cols) = (session.rows, session.cols);
             session.approvals.clear_temporary();
             // Re-read trust and keys so reconnect cannot reuse revoked credentials.
-            let attempt = local::stage_session(&app, session_files.path(), &host.key_id)
+            let attempt = local::stage_session(&app, session_files.path(), &keys)
                 .and_then(|_| pty::spawn(&mut cmd, rows, cols))
                 .and_then(|process| {
                     let reader = process.master.try_clone().map_err(|e| e.to_string())?;

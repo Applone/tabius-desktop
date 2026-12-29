@@ -308,7 +308,7 @@
           </Field>
           <Field
             label="Host chaining"
-            hint="Copy a saved host's SSH route as the jump route. Authentication uses your SSH agent or default keys."
+            hint="Copy a saved host's SSH route as the jump route. Each matching saved hop uses its assigned key, or your SSH agent or default keys."
           >
             {#snippet control(id, describedBy)}
               <select

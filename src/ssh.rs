@@ -171,6 +171,79 @@ fn endpoint(value: &str) -> String {
         value.into()
     }
 }
+fn hop_endpoint(host: &serde_json::Value, hostname: &str) -> String {
+    use crate::workspace::text;
+    let user = text(&host["username"]);
+    let login = if user.is_empty() {
+        String::new()
+    } else {
+        format!("{user}@")
+    };
+    format!("{login}{}:{}", endpoint(hostname), host["port"])
+}
+
+// Keep the route format in sync with hostChain in frontend/model.ts.
+fn saved_route(host: &serde_json::Value) -> String {
+    use crate::workspace::text;
+    let target = hop_endpoint(host, text(&host["address"]));
+    [text(&host["proxy"]), text(&host["jump"]), &target]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+// ProxyJump starts separate SSH clients. Give each managed hop a unique
+// alias so even two accounts on the same server get only their own key.
+pub fn configure_jumps(
+    host: &mut Host,
+    saved: &[serde_json::Value],
+    directory: &Path,
+) -> Result<(String, Vec<String>), String> {
+    use crate::workspace::text;
+    let mut config = String::new();
+    let mut keys = Vec::new();
+    let mut route = host.jump.split(',').map(str::to_owned).collect::<Vec<_>>();
+    let mut chain = host.jump.as_str();
+    if !chain.is_empty() {
+        jump(chain)?;
+    }
+    for entry in route.iter_mut().rev() {
+        if chain.is_empty() {
+            break;
+        }
+        let mut matches = saved.iter().filter(|h| saved_route(h) == chain);
+        let Some(hop) = matches.next() else { break };
+        let key = text(&hop["keyId"]);
+        if matches.any(|other| text(&other["keyId"]) != key) {
+            return Err(format!(
+                "Multiple saved hosts use different keys for {chain}. Resolve the duplicate SSH route."
+            ));
+        }
+        if !key.is_empty() {
+            valid_id(key)?;
+            let hostname = text(&hop["address"]);
+            address(hostname)?;
+            let alias = format!("tabius-{}", uuid::Uuid::new_v4());
+            let identity = directory
+                .join("keys")
+                .join(key)
+                .to_string_lossy()
+                .replace('\\', "/")
+                .replace('%', "%%");
+            if identity.contains(['"', '\n', '\r']) || identity.contains("${") {
+                return Err("Unsupported SSH identity path.".into());
+            }
+            config.push_str(&format!("Host {alias}\n  HostName {hostname}\n  IdentityFile \"{identity}\"\n  IdentitiesOnly yes\n"));
+            *entry = hop_endpoint(hop, &alias);
+            keys.push(key.to_owned());
+        }
+        chain = text(&hop["jump"]);
+    }
+    host.jump = route.join(",");
+    Ok((config, keys))
+}
+
 pub fn args(
     host: &Host,
     settings: &Settings,
@@ -422,6 +495,66 @@ mod tests {
         assert!(result.contains(&"KexAlgorithms=-mlkem*,sntrup*".into()));
         assert!(result.windows(2).any(|a| a == ["--", "example.com"]));
     }
+    #[test]
+    fn managed_jump_keys_are_scoped_to_their_own_openssh_clients() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = uuid::Uuid::new_v4().to_string();
+        let second = uuid::Uuid::new_v4().to_string();
+        let mut target = host();
+        target.jump = "proxy:22,a@[::1]:2200,b@[::1]:2222".into();
+        let saved = [
+            serde_json::json!({"address":"::1","username":"a","port":2200,"proxy":"proxy:22","keyId":first}),
+            serde_json::json!({"address":"::1","username":"b","port":2222,"jump":"proxy:22,a@[::1]:2200","keyId":second}),
+        ];
+        let (config, keys) = configure_jumps(&mut target, &saved, dir.path()).unwrap();
+        assert_eq!(keys.len(), 2);
+        crate::host_key::config(dir.path(), Path::new("/app"), &config).unwrap();
+        let route: Vec<_> = target.jump.split(',').collect();
+        assert_eq!(route[0], "proxy:22");
+        for (index, user, port, key, other) in [
+            (1, "a", "2200", &first, &second),
+            (2, "b", "2222", &second, &first),
+        ] {
+            let alias = route[index]
+                .strip_prefix(&format!("{user}@"))
+                .unwrap()
+                .strip_suffix(&format!(":{port}"))
+                .unwrap();
+            let output = std::process::Command::new(program("ssh").unwrap())
+                .args(["-G", "-F"])
+                .arg(dir.path().join("ssh_config"))
+                .arg(alias)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let options = String::from_utf8(output.stdout).unwrap();
+            assert!(options.contains("hostname ::1"));
+            assert!(options.contains("identitiesonly yes"));
+            assert!(options.contains(key));
+            assert!(!options.contains(other));
+            assert!(options.contains("stricthostkeychecking true"));
+        }
+    }
+
+    #[test]
+    fn unmatched_routes_keep_openssh_defaults_and_conflicting_keys_are_rejected() {
+        let mut target = host();
+        target.jump = "alice@jump:22".into();
+        let saved = serde_json::json!({"address":"jump","username":"alice","port":22,"keyId":""});
+        let mut keyed = saved.clone();
+        keyed["keyId"] = serde_json::json!(uuid::Uuid::new_v4());
+        for hosts in [&[][..], std::slice::from_ref(&saved)] {
+            let (config, keys) = configure_jumps(&mut target, hosts, Path::new(".")).unwrap();
+            assert!(config.is_empty() && keys.is_empty());
+            assert_eq!(target.jump, "alice@jump:22");
+        }
+        assert!(configure_jumps(&mut target, &[saved, keyed], Path::new(".")).is_err());
+    }
+
     #[test]
     fn validates_jump_and_environment() {
         let mut h = host();

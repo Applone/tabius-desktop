@@ -200,7 +200,7 @@ pub async fn sftp_connect(
     app: tauri::AppHandle,
     connections: State<'_, Connections>,
     id: String,
-    host: ssh::Host,
+    mut host: ssh::Host,
     settings: ssh::Settings,
     on_key: Channel<host_key::Request>,
 ) -> Result<()> {
@@ -208,11 +208,7 @@ pub async fn sftp_connect(
     let connections = connections.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let scratch = local::scratch()?;
-        local::stage_session(&app, scratch.path(), &host.key_id)?;
-        host_key::config(
-            scratch.path(),
-            &std::env::current_exe().map_err(|e| e.to_string())?,
-        )?;
+        local::prepare_session(&app, scratch.path(), &mut host)?;
         let lookup_app = app.clone();
         let lookup_dir = scratch.path().to_path_buf();
         let save_app = app.clone();

@@ -101,8 +101,10 @@ are preserved. Unsupported options are reported, and hosts requiring
 `ProxyCommand` are skipped.
 
 Host chaining copies a saved host's endpoint and preceding hops; select it again
-after changing that host. Jump hosts use the SSH agent or default identity files;
-managed key assignments apply to the destination. The SSH proxy field accepts
+after changing its route. Each matching saved hop uses its own assigned key.
+Unmatched hops and hosts without an assigned key use the SSH agent or default
+identity files. Duplicate routes with conflicting key assignments must be resolved
+before connecting. The SSH proxy field accepts
 an SSH hop. New server keys open a fingerprint dialog: abort login, continue once,
 or trust and continue to save the key in Known Hosts. Temporary trust expires when
 the connection ends; reconnects ask again. Jump hosts use the same verification.
